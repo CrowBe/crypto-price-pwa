@@ -51,6 +51,9 @@
     "axios": "1.22.0",
     "postcss": "8.5.23",
     "postcss-selector-parser": "6.1.6",
-    "qs": "6.16.1"
+    "qs": "6.16.1",
+    "glob": "14.0.9",
+    "**/glob/minimatch": "11.0.23",
+    "serialize-javascript": "7.1.6"
   }
 }
