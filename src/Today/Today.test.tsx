@@ -1,22 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import Today from "./Today";
 
 // Mock cryptoService so no real HTTP calls are made
 vi.mock("../cryptoService", () => ({
   getPriceMulti: vi.fn(),
-}));
-
-// Mock pusher-js so we don't try to open WebSocket connections
-vi.mock("pusher-js", () => ({
-  default: vi.fn().mockImplementation(() => ({
-    subscribe: vi.fn().mockReturnValue({
-      bind: vi.fn(),
-    }),
-    connection: { bind: vi.fn() },
-    unsubscribe: vi.fn(),
-    disconnect: vi.fn(),
-  })),
 }));
 
 import { getPriceMulti } from "../cryptoService";
@@ -38,6 +26,10 @@ beforeEach(() => {
   localStorage.clear();
   // jsdom defaults: online
   Object.defineProperty(navigator, "onLine", { value: true, writable: true });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("Today", () => {
@@ -156,5 +148,24 @@ describe("Today", () => {
     });
     expect(screen.queryByText(/150,000/)).not.toBeInTheDocument();
     expect(screen.getAllByText("USD price").length).toBeGreaterThan(0);
+  });
+
+  it("polls prices again after 60 seconds", async () => {
+    vi.useFakeTimers();
+    mockGetPriceMulti.mockResolvedValue(mockApiResponse);
+
+    render(<Today currency="AUD" />);
+
+    await vi.waitFor(() => {
+      expect(mockGetPriceMulti).toHaveBeenCalledTimes(1);
+    });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await vi.waitFor(() => {
+      expect(mockGetPriceMulti).toHaveBeenCalledTimes(2);
+    });
+
+    vi.useRealTimers();
   });
 });

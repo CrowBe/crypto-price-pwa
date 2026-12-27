@@ -100,15 +100,6 @@ function App() {
       <footer className="bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 py-4">
         <div className="max-w-5xl mx-auto px-4 flex items-center justify-center gap-6 text-xs text-slate-500 dark:text-slate-400">
           <a
-            href="https://pusher.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-          >
-            Push Service
-          </a>
-          <span>&middot;</span>
-          <a
             href="https://api.kraken.com"
             target="_blank"
             rel="noopener noreferrer"
