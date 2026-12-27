@@ -37,7 +37,7 @@ export interface ITodayCurrencyPriceData {
   [key: string]: string | number | undefined;
 }
 
-/** One data point from the CryptoCompare histoday endpoint */
+/** One OHLC data point used by historical charts */
 export interface IHistoricalPriceData {
   time: number;
   high: number;

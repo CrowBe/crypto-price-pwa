@@ -120,4 +120,41 @@ describe("Today", () => {
       );
     });
   });
+
+  it("ignores a stale price response after the currency changes", async () => {
+    let resolveAud: ((value: typeof mockApiResponse) => void) | undefined;
+    const usdResponse = {
+      BTC: { USD: "50000" },
+      ETH: { USD: "2000" },
+      XRP: { USD: "0.50" },
+      SOL: { USD: "80" },
+      DOGE: { USD: "0.10" },
+      ADA: { USD: "0.40" },
+      LTC: { USD: "40" },
+    };
+
+    mockGetPriceMulti
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveAud = resolve;
+          })
+      )
+      .mockResolvedValueOnce(usdResponse);
+
+    const { rerender } = render(<Today currency="AUD" />);
+    rerender(<Today currency="USD" />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/50,000/)).toBeInTheDocument();
+    });
+
+    resolveAud?.(mockApiResponse);
+
+    await waitFor(() => {
+      expect(screen.getByText(/50,000/)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/150,000/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("USD price").length).toBeGreaterThan(0);
+  });
 });
