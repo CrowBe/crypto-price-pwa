@@ -63,7 +63,6 @@ export default defineConfig({
         manualChunks: {
           vendor: ["react", "react-dom"],
           charts: ["recharts"],
-          pusher: ["pusher-js"],
         },
       },
     },

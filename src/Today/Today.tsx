@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from "react";
 import type { Currency, CoinKey, ITodayCurrencyPriceData } from "../types";
-import Pusher from "pusher-js";
 import { format } from "date-fns";
 import { enAU } from "date-fns/locale";
 import { getPriceMulti } from "../cryptoService";
@@ -8,24 +7,9 @@ import { formatCurrency, COIN_META, COIN_ICONS, ALL_COIN_KEYS } from "../utils";
 import useStatus from "../hooks/useStatus";
 import { LoadingState, ErrorState, EmptyState } from "../Results";
 
-const cluster = import.meta.env.VITE_PUSHER_CLUSTER;
-const appKey = import.meta.env.VITE_PUSHER_KEY;
-
 /**
- * Architecture note
- * -----------------
- * When Pusher env vars are set, the server (crypto-price-server) is responsible
- * for fetching prices on a schedule and broadcasting them via the "coin-prices"
- * Pusher channel. This component performs ONE initial fetch so the UI populates
- * immediately without waiting for the next broadcast, then switches to a
- * purely passive listener — no client-side polling loop is started.
- *
- * When Pusher is NOT configured the component falls back to direct polling
- * (every 60 s) against Kraken / Coinbase.
- *
- * This eliminates the previous circular flow where the client was both
- * fetching prices from the APIs AND posting them back to the server so the
- * server could re-broadcast them via Pusher to the same client.
+ * Live prices are fetched directly from Kraken (Coinbase fallback) on mount
+ * and then polled every 60 seconds.
  */
 
 /** Cache entry stored in localStorage — wraps the price payload with a timestamp */
@@ -192,10 +176,7 @@ const Today = ({ currency, onPriceUpdate }: TodayProps) => {
       });
   };
 
-  /**
-   * Polling loop: fetch prices every 60 s, used when Pusher is not configured.
-   * In Pusher mode the server drives updates — no client-side loop is needed.
-   */
+  /** Polling loop: fetch prices every 60 s. */
   const schedulePoll = () => {
     timerRef.current = setTimeout(() => {
       fetchResults(false);
@@ -222,41 +203,8 @@ const Today = ({ currency, onPriceUpdate }: TodayProps) => {
   }, [currency]);
 
   useEffect(() => {
-    if (!appKey || !cluster) {
-      // --- Polling mode ---
-      schedulePoll();
-      return () => clearTimeout(timerRef.current);
-    }
-
-    // --- Pusher mode ---
-    const pusher = new Pusher(appKey, {
-      cluster,
-      forceTLS: true,
-      enabledTransports: ["ws", "wss", "xhr_polling"],
-    });
-
-    const channel = pusher.subscribe("coin-prices");
-
-    // If Pusher fails to connect, fall back to polling
-    pusher.connection.bind("error", (err: unknown) => {
-      console.error("Pusher connection error:", err);
-      if (!timerRef.current) schedulePoll();
-    });
-
-    pusher.connection.bind("failed", () => {
-      console.warn("Pusher connection failed — falling back to polling");
-      if (!timerRef.current) schedulePoll();
-    });
-
-    channel.bind("prices", (data: ITodayCurrencyPriceData) => {
-      handleSuccess(data);
-    });
-
-    return () => {
-      clearTimeout(timerRef.current);
-      pusher.unsubscribe("coin-prices");
-      pusher.disconnect();
-    };
+    schedulePoll();
+    return () => clearTimeout(timerRef.current);
   }, [currency]);
 
   return (

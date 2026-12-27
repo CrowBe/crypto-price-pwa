@@ -12,7 +12,6 @@ Real-time cryptocurrency price tracker for **BTC, ETH, XRP, SOL, DOGE, ADA & LTC
 | UI Framework | **React 18** + **TypeScript 5** (strict mode) |
 | Styling | **Tailwind CSS v3** with dark mode |
 | Charts | **Recharts** |
-| Real-time | **Pusher Channels** |
 | Price data | **Kraken public API** (Coinbase v2 fallback) |
 | HTTP client | **Axios** |
 | Date handling | **date-fns v3** |
@@ -23,7 +22,7 @@ Real-time cryptocurrency price tracker for **BTC, ETH, XRP, SOL, DOGE, ADA & LTC
 
 ## Features
 
-- **Live prices** — 7 coins fetched every 60 seconds, broadcast via Pusher WebSockets
+- **Live prices** — 7 coins fetched every 60 seconds from Kraken, with Coinbase fallback
 - **Price alerts** — set above/below targets per coin; browser notifications when triggered
 - **Historical charts** — line charts for the past 2–30 days, switchable to table view
 - **4-currency toggle** — AUD, USD, EUR, GBP in the header
@@ -39,7 +38,6 @@ Real-time cryptocurrency price tracker for **BTC, ETH, XRP, SOL, DOGE, ADA & LTC
 ### Prerequisites
 
 - Node.js ≥ 18
-- A [Pusher](https://pusher.com/) Channels app *(optional — prices will still fetch via polling)*
 
 ### Setup
 
@@ -47,20 +45,12 @@ Real-time cryptocurrency price tracker for **BTC, ETH, XRP, SOL, DOGE, ADA & LTC
 git clone <repo-url>
 cd crypto-price-pwa
 npm install
-cp .env.example .env   # then fill in your keys
 npm run dev            # http://localhost:3000
 ```
 
-### Environment variables (`.env`)
+### Environment variables
 
-```
-VITE_PUSHER_KEY=        # Pusher app key (optional)
-VITE_PUSHER_CLUSTER=    # e.g. ap4 (optional)
-```
-
-> See [crypto-price-server](https://github.com/your-org/crypto-price-server) for the Pusher broadcasting backend.
-> The app works without Pusher — it falls back to polling Kraken (Coinbase fallback) directly every 60 seconds.
-> Price APIs are keyless; no `VITE_*` price API keys are required.
+No client environment variables are required. Price APIs are keyless.
 
 ### Scripts
 
@@ -101,7 +91,7 @@ src/
 ├── hooks/
 │   └── useStatus.tsx        # Loading-state render hook
 ├── Today/
-│   └── Today.tsx            # Live price grid + Pusher/polling logic
+│   └── Today.tsx            # Live price grid + 60 s polling
 ├── History/
 │   └── History.tsx          # Historical charts & table (lazy-loaded)
 ├── PriceAlerts/
@@ -123,9 +113,8 @@ import type { CoinKey, Currency, IPriceAlert } from "../types";
 ### Real-time data flow
 
 1. `Today` component fetches prices from Kraken (Coinbase fallback) on mount.
-2. If Pusher env vars are set, a WebSocket subscription is opened on `coin-prices`.
-3. On each Pusher `prices` event (or poll interval), prices are formatted and saved to `localStorage`.
-4. `onPriceUpdate` callback propagates raw numeric prices to `App` → `PriceAlerts` for alert checking.
+2. Prices are polled again every 60 seconds and saved to `localStorage`.
+3. `onPriceUpdate` callback propagates raw numeric prices to `App` → `PriceAlerts` for alert checking.
 
 ---
 
@@ -150,7 +139,7 @@ npm run test:coverage    # with coverage report
 | `src/apiProviders.test.ts` | Retry helper, Kraken parse/pair mapping, history intervals |
 | `src/cryptoService.test.ts` | Kraken requests, Coinbase fallback, error propagation |
 | `src/PriceAlerts/PriceAlerts.test.tsx` | Alert CRUD, trigger logic, localStorage persistence |
-| `src/Today/Today.test.tsx` | Loading/success/error states, offline restore, callback |
+| `src/Today/Today.test.tsx` | Loading/success/error states, offline restore, callback, 60 s polling |
 | `src/History/History.test.tsx` | Chart/table toggle, day stepper, offline restore |
 
 ### Writing new tests
@@ -158,16 +147,6 @@ npm run test:coverage    # with coverage report
 - Co-locate test files next to the source (e.g. `Foo.test.tsx` beside `Foo.tsx`).
 - Mock external modules with `vi.mock()`.
 - Use `@testing-library/user-event` for user interactions over raw `fireEvent`.
-
----
-
-## Server Updates (crypto-price-server)
-
-The companion server handles Pusher event broadcasting when the client posts fresh prices.
-
-- Environment variables follow the same naming convention (`PUSHER_*`)
-- The `/prices/new` endpoint accepts a price payload and broadcasts on the `coin-prices` Pusher channel under the `prices` event
-- CORS should be configured to allow the PWA's origin in production
 
 ---
 
