@@ -1,5 +1,30 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { withRetry } from "./apiProviders";
+import {
+  krakenIntervalForDays,
+  krakenPair,
+  parseKrakenPairKey,
+  assertKrakenOk,
+} from "./api";
+import {
+  withRetry,
+  coinbasePeriodForDays,
+  fetchMultiPriceKraken,
+  fetchHistoricalDaysKraken,
+} from "./apiProviders";
+
+vi.mock("axios", () => ({
+  default: {
+    get: vi.fn(),
+  },
+}));
+
+import axios from "axios";
+
+const mockGet = vi.mocked(axios.get);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 describe("withRetry", () => {
   it("returns the result immediately on first success", async () => {
@@ -42,5 +67,162 @@ describe("withRetry", () => {
     const fn = vi.fn().mockResolvedValue(42);
     await withRetry(fn, 3, 0);
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Kraken pair mapping", () => {
+  it("maps BTC to XBT and DOGE to XDG in altnames", () => {
+    expect(krakenPair("BTC", "AUD")).toBe("XBTAUD");
+    expect(krakenPair("ETH", "AUD")).toBe("ETHAUD");
+    expect(krakenPair("XRP", "AUD")).toBe("XRPAUD");
+    expect(krakenPair("SOL", "AUD")).toBe("SOLAUD");
+    expect(krakenPair("DOGE", "AUD")).toBe("XDGAUD");
+    expect(krakenPair("ADA", "AUD")).toBe("ADAAUD");
+    expect(krakenPair("LTC", "AUD")).toBe("LTCAUD");
+  });
+
+  it("parses both altname and internal Kraken result keys", () => {
+    expect(parseKrakenPairKey("XBTAUD")).toEqual({ coin: "BTC", currency: "AUD" });
+    expect(parseKrakenPairKey("XXBTZAUD")).toEqual({
+      coin: "BTC",
+      currency: "AUD",
+    });
+    expect(parseKrakenPairKey("XETHZAUD")).toEqual({
+      coin: "ETH",
+      currency: "AUD",
+    });
+    expect(parseKrakenPairKey("XLTCZAUD")).toEqual({
+      coin: "LTC",
+      currency: "AUD",
+    });
+    expect(parseKrakenPairKey("XXBTZUSD")).toEqual({
+      coin: "BTC",
+      currency: "USD",
+    });
+    expect(parseKrakenPairKey("XDGAUD")).toEqual({
+      coin: "DOGE",
+      currency: "AUD",
+    });
+    expect(parseKrakenPairKey("XBT/AUD")).toEqual({
+      coin: "BTC",
+      currency: "AUD",
+    });
+  });
+});
+
+describe("Kraken parse", () => {
+  it("throws when the error array is non-empty", () => {
+    expect(() =>
+      assertKrakenOk({ error: ["EQuery:Unknown asset pair"] })
+    ).toThrow("Kraken error: EQuery:Unknown asset pair");
+  });
+
+  it("parses ticker last-trade prices keyed by altname or internal id", async () => {
+    mockGet.mockResolvedValueOnce({
+      data: {
+        error: [],
+        result: {
+          XXBTZAUD: { c: ["150000.1", "0.01"] },
+          ETHAUD: { c: ["5000.5", "1.2"] },
+        },
+      },
+    });
+
+    const result = await fetchMultiPriceKraken(["BTC", "ETH"], ["AUD"]);
+    expect(result).toEqual({
+      BTC: { AUD: "150000.1" },
+      ETH: { AUD: "5000.5" },
+    });
+    expect(mockGet).toHaveBeenCalledWith(
+      "https://api.kraken.com/0/public/Ticker",
+      expect.objectContaining({
+        params: { pair: "XBTAUD,ETHAUD" },
+      })
+    );
+  });
+
+  it("parses OHLC candles into the historical data shape", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    mockGet.mockResolvedValueOnce({
+      data: {
+        error: [],
+        result: {
+          XBTAUD: [
+            [now - 3600, "100", "110", "90", "105", "102", "12.5", 8],
+            [now - 1800, "105", "120", "104", "118", "110", "9.1", 4],
+          ],
+          last: now,
+        },
+      },
+    });
+
+    const result = await fetchHistoricalDaysKraken("BTC", "AUD", 1);
+    expect(result.Data).toHaveLength(2);
+    expect(result.Data[0]).toMatchObject({
+      time: now - 3600,
+      open: 100,
+      high: 110,
+      low: 90,
+      close: 105,
+      volumefrom: 12.5,
+    });
+    expect(result.Data[1]?.close).toBe(118);
+  });
+});
+
+describe("history interval mapping", () => {
+  it("picks Kraken intervals that cover each UI range within 720 candles", () => {
+    expect(krakenIntervalForDays(1)).toBe(5);
+    expect(krakenIntervalForDays(7)).toBe(15);
+    expect(krakenIntervalForDays(10)).toBe(60);
+    expect(krakenIntervalForDays(30)).toBe(60);
+    expect(krakenIntervalForDays(90)).toBe(240);
+    expect(krakenIntervalForDays(180)).toBe(1440);
+    expect(krakenIntervalForDays(365)).toBe(1440);
+  });
+
+  it("requests the mapped interval on the OHLC endpoint", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    mockGet.mockResolvedValue({
+      data: {
+        error: [],
+        result: {
+          ETHAUD: [[now - 60, "1", "1", "1", "1", "1", "1", 1]],
+          last: now,
+        },
+      },
+    });
+
+    await fetchHistoricalDaysKraken("ETH", "AUD", 1);
+    expect(mockGet).toHaveBeenLastCalledWith(
+      "https://api.kraken.com/0/public/OHLC",
+      expect.objectContaining({ params: { pair: "ETHAUD", interval: 5 } })
+    );
+
+    await fetchHistoricalDaysKraken("ETH", "AUD", 7);
+    expect(mockGet).toHaveBeenLastCalledWith(
+      "https://api.kraken.com/0/public/OHLC",
+      expect.objectContaining({ params: { pair: "ETHAUD", interval: 15 } })
+    );
+
+    await fetchHistoricalDaysKraken("ETH", "AUD", 30);
+    expect(mockGet).toHaveBeenLastCalledWith(
+      "https://api.kraken.com/0/public/OHLC",
+      expect.objectContaining({ params: { pair: "ETHAUD", interval: 60 } })
+    );
+
+    await fetchHistoricalDaysKraken("ETH", "AUD", 365);
+    expect(mockGet).toHaveBeenLastCalledWith(
+      "https://api.kraken.com/0/public/OHLC",
+      expect.objectContaining({ params: { pair: "ETHAUD", interval: 1440 } })
+    );
+  });
+
+  it("maps Coinbase historic periods for the same ranges", () => {
+    expect(coinbasePeriodForDays(1)).toBe("day");
+    expect(coinbasePeriodForDays(7)).toBe("week");
+    expect(coinbasePeriodForDays(30)).toBe("month");
+    expect(coinbasePeriodForDays(90)).toBe("year");
+    expect(coinbasePeriodForDays(365)).toBe("year");
   });
 });

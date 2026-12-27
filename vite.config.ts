@@ -32,10 +32,10 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,ico,png,svg}"],
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/min-api\.cryptocompare\.com\/.*/i,
+            urlPattern: /^https:\/\/api\.kraken\.com\/.*/i,
             handler: "NetworkFirst",
             options: {
-              cacheName: "crypto-api-cache",
+              cacheName: "kraken-api-cache",
               expiration: {
                 maxEntries: 50,
                 maxAgeSeconds: 60 * 60, // 1 hour
@@ -43,10 +43,10 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /^https:\/\/api\.coingecko\.com\/.*/i,
+            urlPattern: /^https:\/\/api\.coinbase\.com\/.*/i,
             handler: "NetworkFirst",
             options: {
-              cacheName: "coingecko-api-cache",
+              cacheName: "coinbase-api-cache",
               expiration: {
                 maxEntries: 50,
                 maxAgeSeconds: 60 * 60, // 1 hour

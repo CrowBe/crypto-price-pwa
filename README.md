@@ -13,7 +13,7 @@ Real-time cryptocurrency price tracker for **BTC, ETH, XRP, SOL, DOGE, ADA & LTC
 | Styling | **Tailwind CSS v3** with dark mode |
 | Charts | **Recharts** |
 | Real-time | **Pusher Channels** |
-| Price data | **CryptoCompare API** |
+| Price data | **Kraken public API** (Coinbase v2 fallback) |
 | HTTP client | **Axios** |
 | Date handling | **date-fns v3** |
 | PWA | **vite-plugin-pwa** + Workbox |
@@ -28,7 +28,7 @@ Real-time cryptocurrency price tracker for **BTC, ETH, XRP, SOL, DOGE, ADA & LTC
 - **Historical charts** — line charts for the past 2–30 days, switchable to table view
 - **4-currency toggle** — AUD, USD, EUR, GBP in the header
 - **Dark / light mode** — system preference detected, persisted to `localStorage`
-- **PWA** — installable, offline-capable (CryptoCompare responses cached via Workbox)
+- **PWA** — installable, offline-capable (Kraken and Coinbase responses cached via Workbox)
 - **Skeleton loaders** — smooth loading states for all async content
 - **Responsive** — mobile-first grid layout
 
@@ -39,7 +39,6 @@ Real-time cryptocurrency price tracker for **BTC, ETH, XRP, SOL, DOGE, ADA & LTC
 ### Prerequisites
 
 - Node.js ≥ 18
-- A [CryptoCompare](https://www.cryptocompare.com/cryptopian/api-keys) API key (free tier works)
 - A [Pusher](https://pusher.com/) Channels app *(optional — prices will still fetch via polling)*
 
 ### Setup
@@ -55,14 +54,13 @@ npm run dev            # http://localhost:3000
 ### Environment variables (`.env`)
 
 ```
-VITE_COIN_API_KEY=      # CryptoCompare API key
 VITE_PUSHER_KEY=        # Pusher app key (optional)
 VITE_PUSHER_CLUSTER=    # e.g. ap4 (optional)
-VITE_PUSHER_API=        # URL of crypto-price-server backend (optional)
 ```
 
 > See [crypto-price-server](https://github.com/your-org/crypto-price-server) for the Pusher broadcasting backend.
-> The app works without Pusher — it falls back to polling CryptoCompare directly every 60 seconds.
+> The app works without Pusher — it falls back to polling Kraken (Coinbase fallback) directly every 60 seconds.
+> Price APIs are keyless; no `VITE_*` price API keys are required.
 
 ### Scripts
 
@@ -95,8 +93,9 @@ npm run build
 src/
 ├── types.ts                 # All shared TypeScript types (exported module)
 ├── interfaces.d.ts          # Ambient re-exports for backwards compatibility
-├── api.ts                   # Axios CryptoCompare client
-├── cryptoService.ts         # API helper functions
+├── api.ts                   # Kraken public REST client + pair mapping
+├── apiProviders.ts          # Retry helper + Coinbase fallback
+├── cryptoService.ts         # API helper functions (Kraken, then Coinbase)
 ├── utils.ts                 # Currency formatters + coin metadata constants
 ├── App.tsx                  # Root: dark-mode, currency selector, lazy History
 ├── hooks/
@@ -123,7 +122,7 @@ import type { CoinKey, Currency, IPriceAlert } from "../types";
 
 ### Real-time data flow
 
-1. `Today` component fetches prices from CryptoCompare on mount.
+1. `Today` component fetches prices from Kraken (Coinbase fallback) on mount.
 2. If Pusher env vars are set, a WebSocket subscription is opened on `coin-prices`.
 3. On each Pusher `prices` event (or poll interval), prices are formatted and saved to `localStorage`.
 4. `onPriceUpdate` callback propagates raw numeric prices to `App` → `PriceAlerts` for alert checking.
@@ -148,7 +147,8 @@ npm run test:coverage    # with coverage report
 |------|---------------|
 | `src/utils.test.ts` | `formatCurrency`, `sortByDateDescending`, `COIN_META`, `COIN_ICONS` |
 | `src/hooks/useStatus.test.tsx` | State transitions, correct element rendering |
-| `src/cryptoService.test.ts` | API function calls, parameter passing, error propagation |
+| `src/apiProviders.test.ts` | Retry helper, Kraken parse/pair mapping, history intervals |
+| `src/cryptoService.test.ts` | Kraken requests, Coinbase fallback, error propagation |
 | `src/PriceAlerts/PriceAlerts.test.tsx` | Alert CRUD, trigger logic, localStorage persistence |
 | `src/Today/Today.test.tsx` | Loading/success/error states, offline restore, callback |
 | `src/History/History.test.tsx` | Chart/table toggle, day stepper, offline restore |
@@ -187,7 +187,7 @@ The companion server handles Pusher event broadcasting when the client posts fre
 
 | Feature | Description |
 |---------|-------------|
-| **Coin search** | Search any coin supported by CryptoCompare instead of a fixed list. |
+| **Coin search** | Search any coin supported by Kraken instead of a fixed list. |
 | **Sparklines** | Small inline chart in each coin card (last 24 hours from `histohour`). |
 | **Theming** | Additional accent colour themes beyond the default indigo. |
 | **i18n** | Internationalise labels and number formats for non-AU/US users. |

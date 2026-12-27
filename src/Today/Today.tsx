@@ -21,7 +21,7 @@ const appKey = import.meta.env.VITE_PUSHER_KEY;
  * purely passive listener — no client-side polling loop is started.
  *
  * When Pusher is NOT configured the component falls back to direct polling
- * (every 60 s) against CoinGecko / CryptoCompare.
+ * (every 60 s) against Kraken / Coinbase.
  *
  * This eliminates the previous circular flow where the client was both
  * fetching prices from the APIs AND posting them back to the server so the

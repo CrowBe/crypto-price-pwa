@@ -109,7 +109,7 @@ function App() {
           </a>
           <span>&middot;</span>
           <a
-            href="https://min-api.cryptocompare.com"
+            href="https://api.kraken.com"
             target="_blank"
             rel="noopener noreferrer"
             className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
