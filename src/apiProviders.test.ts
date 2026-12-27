@@ -24,7 +24,7 @@ import axios from "axios";
 const mockGet = vi.mocked(axios.get);
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  mockGet.mockReset();
 });
 
 describe("withRetry", () => {
@@ -168,6 +168,57 @@ describe("Kraken parse", () => {
       volumefrom: 12.5,
     });
     expect(result.Data[1]?.close).toBe(118);
+  });
+
+  it("runs a waiting ticker request before queued OHLC requests", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const order: string[] = [];
+    let releaseFirst: (() => void) | undefined;
+
+    mockGet.mockImplementation((url: string) => {
+      order.push(url);
+      if (order.length === 1) {
+        return new Promise((resolve) => {
+          releaseFirst = () =>
+            resolve({
+              data: {
+                error: [],
+                result: {
+                  XBTAUD: [[now - 60, "1", "1", "1", "1", "1", "1", 1]],
+                  last: now,
+                },
+              },
+            });
+        });
+      }
+      if (url.includes("/Ticker")) {
+        return Promise.resolve({
+          data: {
+            error: [],
+            result: { XBTAUD: { c: ["150000", "0.1"] } },
+          },
+        });
+      }
+      return Promise.resolve({
+        data: {
+          error: [],
+          result: {
+            ETHAUD: [[now - 60, "1", "1", "1", "1", "1", "1", 1]],
+            last: now,
+          },
+        },
+      });
+    });
+
+    const first = fetchHistoricalDaysKraken("BTC", "AUD", 1);
+    await vi.waitFor(() => expect(order).toHaveLength(1));
+    const second = fetchHistoricalDaysKraken("ETH", "AUD", 1);
+    const ticker = fetchMultiPriceKraken(["BTC"], ["AUD"]);
+    releaseFirst?.();
+    await Promise.all([first, second, ticker]);
+
+    expect(order[1]).toContain("/Ticker");
+    expect(order[2]).toContain("/OHLC");
   });
 
   it("returns one daily candle per UTC day for multi-day history", async () => {

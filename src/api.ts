@@ -116,34 +116,66 @@ export function krakenIntervalForDays(days: number): number {
 
 const KRAKEN_MIN_INTERVAL_MS = import.meta.env.MODE === "test" ? 0 : 1100;
 
-let krakenChain: Promise<void> = Promise.resolve();
+type KrakenJob = {
+  run: () => Promise<void>;
+};
+
+const highPriorityJobs: KrakenJob[] = [];
+const lowPriorityJobs: KrakenJob[] = [];
+let pumping = false;
 let lastKrakenAt = 0;
 
-function enqueueKraken<T>(fn: () => Promise<T>): Promise<T> {
-  const run = krakenChain.then(async () => {
-    const wait = Math.max(0, lastKrakenAt + KRAKEN_MIN_INTERVAL_MS - Date.now());
-    if (wait > 0) {
-      await new Promise((resolve) => setTimeout(resolve, wait));
+async function pumpKrakenQueue(): Promise<void> {
+  if (pumping) return;
+  pumping = true;
+  try {
+    while (highPriorityJobs.length || lowPriorityJobs.length) {
+      const wait = Math.max(0, lastKrakenAt + KRAKEN_MIN_INTERVAL_MS - Date.now());
+      if (wait > 0) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+      const job = highPriorityJobs.shift() ?? lowPriorityJobs.shift();
+      if (!job) break;
+      lastKrakenAt = Date.now();
+      await job.run();
     }
-    lastKrakenAt = Date.now();
-    return fn();
+  } finally {
+    pumping = false;
+    if (highPriorityJobs.length || lowPriorityJobs.length) {
+      void pumpKrakenQueue();
+    }
+  }
+}
+
+function enqueueKraken<T>(
+  fn: () => Promise<T>,
+  priority: "high" | "low"
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const job: KrakenJob = {
+      run: async () => {
+        try {
+          resolve(await fn());
+        } catch (err) {
+          reject(err);
+        }
+      },
+    };
+    (priority === "high" ? highPriorityJobs : lowPriorityJobs).push(job);
+    void pumpKrakenQueue();
   });
-  krakenChain = run.then(
-    () => undefined,
-    () => undefined
-  );
-  return run;
 }
 
 export async function krakenGet<T>(
   path: string,
   params: Record<string, string | number>
 ): Promise<KrakenResponse<T>> {
+  const priority = path === "/Ticker" ? "high" : "low";
   return enqueueKraken(async () => {
     const response = await axios.get<KrakenResponse<T>>(`${KRAKEN_BASE}${path}`, {
       params,
       headers: { Accept: "application/json" },
     });
     return response.data;
-  });
+  }, priority);
 }

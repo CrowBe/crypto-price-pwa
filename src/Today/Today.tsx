@@ -80,6 +80,7 @@ const Today = ({ currency, onPriceUpdate }: TodayProps) => {
   const [cacheTime, setCacheTime] = useState<string>();
   const { Status, setStatus } = useStatus("loading");
   const timerRef = useRef<ReturnType<typeof setTimeout>>();
+  const fetchGeneration = useRef(0);
 
   const getCurrentTimeString = () =>
     format(new Date(), "HH:mm", { locale: enAU });
@@ -171,9 +172,11 @@ const Today = ({ currency, onPriceUpdate }: TodayProps) => {
    * Used for the initial load and for the polling fallback.
    */
   const fetchResults = (statusChange = true) => {
+    const generation = ++fetchGeneration.current;
     if (statusChange) setStatus("loading");
     getPriceMulti(ALL_COIN_KEYS, [currency])
       .then((res) => {
+        if (generation !== fetchGeneration.current) return;
         const data: ITodayCurrencyPriceData = { date: getCurrentTimeString() };
         ALL_COIN_KEYS.forEach((key) => {
           const coinData = res[key];
@@ -183,7 +186,10 @@ const Today = ({ currency, onPriceUpdate }: TodayProps) => {
         });
         handleSuccess(data);
       })
-      .catch(handleError);
+      .catch((err) => {
+        if (generation !== fetchGeneration.current) return;
+        handleError(err);
+      });
   };
 
   /**
