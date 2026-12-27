@@ -81,6 +81,34 @@ function sliceToDays(
   return sliced.length ? sliced : rows;
 }
 
+/** History charts label ranges longer than 1 day as calendar dates. */
+export function aggregateDaily(
+  rows: IHistoricalPriceData[]
+): IHistoricalPriceData[] {
+  const byDay = new Map<number, IHistoricalPriceData>();
+  for (const row of rows) {
+    const day = Math.floor(row.time / 86_400) * 86_400;
+    const existing = byDay.get(day);
+    if (!existing) {
+      byDay.set(day, { ...row, time: day });
+      continue;
+    }
+    existing.high = Math.max(existing.high, row.high);
+    existing.low = Math.min(existing.low, row.low);
+    existing.close = row.close;
+    existing.volumefrom += row.volumefrom;
+  }
+  return [...byDay.values()].sort((a, b) => a.time - b.time);
+}
+
+function finalizeHistory(
+  rows: IHistoricalPriceData[],
+  days: number
+): IHistoricalPriceData[] {
+  const sliced = sliceToDays(rows, days);
+  return days > 1 ? aggregateDaily(sliced) : sliced;
+}
+
 export async function fetchMultiPriceKraken(
   coins: CoinKey[],
   currencies: string[]
@@ -144,7 +172,7 @@ export async function fetchHistoricalDaysKraken(
     )
   );
 
-  return { Data: sliceToDays(rows, days) };
+  return { Data: finalizeHistory(rows, days) };
 }
 
 export async function fetchPriceAtKraken(
@@ -157,7 +185,7 @@ export async function fetchPriceAtKraken(
     const history = await fetchHistoricalDaysKraken(
       coin,
       currency as Currency,
-      2
+      1
     );
     const candle =
       [...history.Data].reverse().find((row) => row.time <= ts) ??
@@ -238,7 +266,7 @@ export async function fetchHistoricalDaysCoinbase(
     })
     .sort((a, b) => a.time - b.time);
 
-  return { Data: sliceToDays(rows, days) };
+  return { Data: finalizeHistory(rows, days) };
 }
 
 export async function fetchPriceAtCoinbase(
@@ -251,7 +279,7 @@ export async function fetchPriceAtCoinbase(
     const history = await fetchHistoricalDaysCoinbase(
       coin,
       currency as Currency,
-      2
+      1
     );
     const candle =
       [...history.Data].reverse().find((row) => row.time <= ts) ??

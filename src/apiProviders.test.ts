@@ -10,6 +10,7 @@ import {
   coinbasePeriodForDays,
   fetchMultiPriceKraken,
   fetchHistoricalDaysKraken,
+  aggregateDaily,
 } from "./apiProviders";
 
 vi.mock("axios", () => ({
@@ -168,6 +169,33 @@ describe("Kraken parse", () => {
     });
     expect(result.Data[1]?.close).toBe(118);
   });
+
+  it("returns one daily candle per UTC day for multi-day history", async () => {
+    const day = Math.floor(Date.now() / 1000 / 86_400) * 86_400 - 86_400;
+    mockGet.mockResolvedValueOnce({
+      data: {
+        error: [],
+        result: {
+          XBTAUD: [
+            [day + 3600, "100", "110", "90", "105", "102", "12.5", 8],
+            [day + 7200, "105", "120", "104", "118", "110", "9.1", 4],
+          ],
+          last: day + 7200,
+        },
+      },
+    });
+
+    const result = await fetchHistoricalDaysKraken("BTC", "AUD", 7);
+    expect(result.Data).toHaveLength(1);
+    expect(result.Data[0]).toMatchObject({
+      time: day,
+      open: 100,
+      high: 120,
+      low: 90,
+      close: 118,
+      volumefrom: 21.6,
+    });
+  });
 });
 
 describe("history interval mapping", () => {
@@ -216,6 +244,43 @@ describe("history interval mapping", () => {
       "https://api.kraken.com/0/public/OHLC",
       expect.objectContaining({ params: { pair: "ETHAUD", interval: 1440 } })
     );
+  });
+
+  it("aggregates multi-day history to one point per UTC day", () => {
+    const day = 1_700_000_000 - (1_700_000_000 % 86_400);
+    const points = aggregateDaily([
+      {
+        time: day + 3600,
+        open: 100,
+        high: 110,
+        low: 90,
+        close: 105,
+        volumefrom: 1,
+        volumeto: 0,
+        conversionType: "direct",
+        conversionSymbol: "",
+      },
+      {
+        time: day + 7200,
+        open: 105,
+        high: 120,
+        low: 104,
+        close: 118,
+        volumefrom: 2,
+        volumeto: 0,
+        conversionType: "direct",
+        conversionSymbol: "",
+      },
+    ]);
+    expect(points).toHaveLength(1);
+    expect(points[0]).toMatchObject({
+      time: day,
+      open: 100,
+      high: 120,
+      low: 90,
+      close: 118,
+      volumefrom: 3,
+    });
   });
 
   it("maps Coinbase historic periods for the same ranges", () => {
